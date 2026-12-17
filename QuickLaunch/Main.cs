@@ -139,7 +139,8 @@ namespace QuickLaunch
             foreach (Shortcut shortcut in shortcuts)
             {
                 // Create Empty Tool Strip Item using Display Name of Shortcut
-                ToolStripMenuItem item = new ToolStripMenuItem(shortcut.DisplayName);
+                // (서브메뉴가 부모 항목과 같은 모니터에 열리도록 ScreenAwareMenuItem 사용)
+                ToolStripMenuItem item = new ScreenAwareMenuItem(shortcut.DisplayName);
 
                 // Restore Bytes from Base64 after Deserialization
                 shortcut.Picture.RestoreBytesFromBase64();
@@ -155,6 +156,7 @@ namespace QuickLaunch
                 {
                     // Add Context Menu Items of Sub-Folder to Current DropDown Items
                     item.DropDownItems.AddRange(BuildContextMenuItems(shortcut.Shortcuts));
+
                 }
                 else if (CommandLineArgs.Mode == AppMode.ShowContextMenu)
                 {
@@ -563,12 +565,20 @@ namespace QuickLaunch
             // Screen Location for Context Menu
             Point screenLocation = new Point(0, 0);
 
+            // 메뉴를 표시할 대상 모니터
+            Screen targetScreen = Screen.PrimaryScreen;
+
+            // 메뉴 크기와, 메뉴를 가둘 영역 (비어 있으면 대상 모니터 전체)
+            Size menuSize = contextMenu.GetPreferredSize(Size.Empty);
+            Rectangle constrainArea = Rectangle.Empty;
+
             // Check Location Mode
             switch (mode)
             {
                 case ScreenSelector.CurrentScreen:
                     // Get Working Area of Current Screen
-                    Rectangle workingArea = Screen.GetWorkingArea(this);
+                    targetScreen = Screen.FromControl(this);
+                    Rectangle workingArea = targetScreen.WorkingArea;
 
                     // Calculate Location based on Current Screen
                     screenLocation = new Point(workingArea.X + offset.X,
@@ -576,7 +586,8 @@ namespace QuickLaunch
                     break;
                 case ScreenSelector.PrimaryScreen:
                     // Get Working Area of Primary Screen
-                    Rectangle primaryScreen = Screen.PrimaryScreen.Bounds;
+                    targetScreen = Screen.PrimaryScreen;
+                    Rectangle primaryScreen = targetScreen.Bounds;
 
                     // Calculate Location based on Primary Screen
                     screenLocation = new Point(primaryScreen.X + offset.X,
@@ -585,12 +596,33 @@ namespace QuickLaunch
                 case ScreenSelector.MouseLocation:
                     // Get Position of Mouse Cursor
                     Point cursorLocation = Cursor.Position;
+                    targetScreen = Screen.FromPoint(cursorLocation);
+
+                    // 작업표시줄 버튼에서 실행된 경우: 버튼(커서) 기준으로 작업표시줄 가장자리에 붙임
+                    // (작업표시줄 가운데 정렬처럼 아이콘 위치가 계속 바뀌어도 클릭한 버튼에 맞춰짐)
+                    if (TryGetTaskbarAnchoredLocation(cursorLocation, targetScreen, menuSize, offset,
+                                                      out Point anchoredLocation, out Rectangle anchoredArea))
+                    {
+                        screenLocation = anchoredLocation;
+                        constrainArea = anchoredArea;
+                        break;
+                    }
 
                     // Calculate Location based on Mouse Location
                     screenLocation = new Point(cursorLocation.X + offset.X,
                                                cursorLocation.Y - offset.Y);
                     break;
             }
+
+            // 메인 메뉴도 대상 모니터 안에 들어오도록 미리 보정
+            // (화면 밖으로 넘친 상태로 Show()하면 WinForms가 겹치는 면적이 더 큰
+            //  인접 모니터로 메뉴를 옮겨 버릴 수 있음)
+            if (constrainArea.IsEmpty)
+            {
+                constrainArea = targetScreen.Bounds;
+            }
+
+            screenLocation = ConstrainToArea(new Rectangle(screenLocation, menuSize), constrainArea);
 
             // Check Hide Taskbar Option and Application Startup Mode for Context Menu
             if (CommandLineArgs.HideTaskbar && CommandLineArgs.Mode == AppMode.ShowContextMenu)
@@ -604,6 +636,150 @@ namespace QuickLaunch
 
             // Focus Context Menu
             contextMenu.Focus();
+        }
+
+        /// <summary>
+        /// 커서가 작업표시줄 위에 있으면, 클릭한 버튼(커서 위치)을 기준으로
+        /// 작업표시줄 가장자리에 붙는 메뉴 위치를 계산한다.
+        /// <para>
+        /// - 아래/위 작업표시줄: 메뉴를 커서 가로 중앙에 맞추고 작업표시줄 바로 위/아래에 표시
+        ///   (Left = 가로 미세조정, Bottom = 작업표시줄과의 간격)<br/>
+        /// - 왼쪽/오른쪽 작업표시줄: 메뉴를 커서 세로 중앙에 맞추고 작업표시줄 바로 옆에 표시
+        ///   (Left = 작업표시줄과의 간격, Bottom = 세로 미세조정, 양수면 위로)
+        /// </para>
+        /// </summary>
+        /// <returns>커서가 작업표시줄 위에 있어 위치를 계산했으면 true</returns>
+        private static bool TryGetTaskbarAnchoredLocation(Point cursor, Screen screen, Size menuSize, Point offset,
+                                                          out Point location, out Rectangle area)
+        {
+            location = Point.Empty;
+            area = Rectangle.Empty;
+
+            if (!TryGetTaskbarAtCursor(cursor, screen, out Rectangle taskbar, out TaskbarEdge edge, out area))
+            {
+                return false;
+            }
+
+            int x;
+            int y;
+
+            switch (edge)
+            {
+                case TaskbarEdge.Top:
+                    x = cursor.X - menuSize.Width / 2 + offset.X;
+                    y = taskbar.Bottom + offset.Y;
+                    break;
+                case TaskbarEdge.Left:
+                    x = taskbar.Right + offset.X;
+                    y = cursor.Y - menuSize.Height / 2 - offset.Y;
+                    break;
+                case TaskbarEdge.Right:
+                    x = taskbar.Left - menuSize.Width - offset.X;
+                    y = cursor.Y - menuSize.Height / 2 - offset.Y;
+                    break;
+                default: // TaskbarEdge.Bottom
+                    x = cursor.X - menuSize.Width / 2 + offset.X;
+                    y = taskbar.Top - menuSize.Height - offset.Y;
+                    break;
+            }
+
+            location = new Point(x, y);
+            return true;
+        }
+
+        private enum TaskbarEdge
+        {
+            Left = 0,   // ABE_LEFT
+            Top = 1,    // ABE_TOP
+            Right = 2,  // ABE_RIGHT
+            Bottom = 3  // ABE_BOTTOM
+        }
+
+        /// <summary>
+        /// 커서 아래에 있는 작업표시줄의 영역과 위치(가장자리)를 구한다.
+        /// </summary>
+        /// <param name="area">메뉴를 가둘 영역 (작업표시줄을 제외한 영역)</param>
+        private static bool TryGetTaskbarAtCursor(Point cursor, Screen screen,
+                                                  out Rectangle taskbar, out TaskbarEdge edge, out Rectangle area)
+        {
+            Rectangle bounds = screen.Bounds;
+            Rectangle workArea = screen.WorkingArea;
+
+            taskbar = Rectangle.Empty;
+            edge = TaskbarEdge.Bottom;
+            area = workArea;
+
+            // 1) 일반 작업표시줄: 모니터 영역 안이면서 작업 영역 밖 (보조 모니터 작업표시줄 포함)
+            if (bounds.Contains(cursor) && !workArea.Contains(cursor))
+            {
+                if (cursor.Y >= workArea.Bottom)
+                {
+                    edge = TaskbarEdge.Bottom;
+                    taskbar = Rectangle.FromLTRB(bounds.Left, workArea.Bottom, bounds.Right, bounds.Bottom);
+                }
+                else if (cursor.Y < workArea.Top)
+                {
+                    edge = TaskbarEdge.Top;
+                    taskbar = Rectangle.FromLTRB(bounds.Left, bounds.Top, bounds.Right, workArea.Top);
+                }
+                else if (cursor.X < workArea.Left)
+                {
+                    edge = TaskbarEdge.Left;
+                    taskbar = Rectangle.FromLTRB(bounds.Left, bounds.Top, workArea.Left, bounds.Bottom);
+                }
+                else
+                {
+                    edge = TaskbarEdge.Right;
+                    taskbar = Rectangle.FromLTRB(workArea.Right, bounds.Top, bounds.Right, bounds.Bottom);
+                }
+
+                return true;
+            }
+
+            // 2) 자동 숨김 작업표시줄: 작업 영역 위에 겹쳐 표시되므로 셸에 위치를 직접 조회 (주 모니터)
+            if (UnsafeNativeMethods.TryGetTaskbarPosition(out Rectangle shellTaskbar, out int shellEdge)
+                && shellTaskbar.Contains(cursor)
+                && shellEdge >= (int)TaskbarEdge.Left && shellEdge <= (int)TaskbarEdge.Bottom)
+            {
+                taskbar = shellTaskbar;
+                edge = (TaskbarEdge)shellEdge;
+                area = bounds;
+                return true;
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// 크기는 유지한 채 사각형을 지정 영역 안으로 이동한 좌상단 좌표를 반환한다.
+        /// 영역보다 큰 경우에는 좌상단을 영역의 좌상단에 맞춘다.
+        /// </summary>
+        private static Point ConstrainToArea(Rectangle rect, Rectangle area)
+        {
+            int x = rect.X;
+            int y = rect.Y;
+
+            if (rect.Right > area.Right)
+            {
+                x = area.Right - rect.Width;
+            }
+
+            if (rect.Bottom > area.Bottom)
+            {
+                y = area.Bottom - rect.Height;
+            }
+
+            if (x < area.Left)
+            {
+                x = area.Left;
+            }
+
+            if (y < area.Top)
+            {
+                y = area.Top;
+            }
+
+            return new Point(x, y);
         }
 
         protected void HideTaskbarForContextMenu(ContextMenuStrip contextMenu)
@@ -631,6 +807,72 @@ namespace QuickLaunch
 
             // Focus Tree View Again
             treeViewLinks.Focus();
+        }
+
+        /// <summary>
+        /// 서브메뉴를 부모 항목이 있는 모니터 안에 여는 메뉴 항목.
+        /// <para>
+        /// WinForms는 서브메뉴 위치를 정할 때 Screen.GetWorkingArea(Rectangle)
+        /// (= Screen.FromRectangle, 겹치는 면적이 가장 큰 모니터)를 사용한다.
+        /// 모니터를 위/아래로 배치하고 위 모니터 하단에서 긴 서브메뉴를 열면
+        /// 메뉴 대부분이 아래 모니터에 걸치므로, 서브메뉴가 아래 모니터 상단으로 밀려난다.
+        /// </para>
+        /// <para>
+        /// ToolStripDropDown.SetBoundsCore()는 전달된 좌표를 무시하고 항상
+        /// OwnerItem.DropDownLocation 으로 위치를 다시 계산하므로,
+        /// Location 을 직접 바꾸는 대신 DropDownLocation 을 재정의해야 한다.
+        /// </para>
+        /// </summary>
+        private sealed class ScreenAwareMenuItem : ToolStripMenuItem
+        {
+            public ScreenAwareMenuItem(string text) : base(text)
+            {
+            }
+
+            protected override Point DropDownLocation
+            {
+                get
+                {
+                    // WinForms 기본 계산 결과
+                    Point location = base.DropDownLocation;
+
+                    ToolStrip parentStrip = GetCurrentParent();
+                    if (parentStrip == null || !HasDropDownItems || !parentStrip.IsHandleCreated)
+                    {
+                        return location;
+                    }
+
+                    // 부모 항목의 화면 좌표와, 그 항목이 있는 모니터의 작업 영역
+                    Rectangle itemRect = parentStrip.RectangleToScreen(Bounds);
+                    Rectangle workArea = Screen.FromRectangle(itemRect).WorkingArea;
+
+                    // 서브메뉴 크기 (WinForms 내부 GetSuggestedSize()와 동일한 기준)
+                    ToolStripDropDown dropDown = DropDown;
+                    Size size = dropDown.AutoSize ? dropDown.GetPreferredSize(Size.Empty) : dropDown.Size;
+
+                    // 기본 위치가 이미 같은 모니터 안이면 그대로 사용
+                    if (workArea.Contains(new Rectangle(location, size)))
+                    {
+                        return location;
+                    }
+
+                    // 가로: 기본 방향(오른쪽/왼쪽)을 유지하되, 넘치면 반대쪽으로
+                    bool openToRight = location.X >= itemRect.Left;
+                    int x = openToRight ? itemRect.Right : itemRect.Left - size.Width;
+
+                    if (x + size.Width > workArea.Right)
+                    {
+                        x = itemRect.Left - size.Width;
+                    }
+                    else if (x < workArea.Left)
+                    {
+                        x = itemRect.Right;
+                    }
+
+                    // 세로: 부모 항목 상단에 맞추고, 아래로 넘치면 위로 끌어올림
+                    return ConstrainToArea(new Rectangle(new Point(x, itemRect.Top), size), workArea);
+                }
+            }
         }
     }
 }
