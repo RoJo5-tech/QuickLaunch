@@ -1,9 +1,9 @@
 # Quick Launch Toolbar for Windows 11
-[![GitHub Release](https://img.shields.io/github/release/chrizonix/QuickLaunch.svg)](https://github.com/chrizonix/QuickLaunch/releases/tag/v1.2.8.4)
-[![Github Downloads](https://img.shields.io/github/downloads/chrizonix/QuickLaunch/total.svg)](https://github.com/chrizonix/QuickLaunch/releases/tag/v1.2.8.4)
-[![Github Commits (since latest release)](https://img.shields.io/github/commits-since/chrizonix/QuickLaunch/latest.svg)](https://github.com/chrizonix/QuickLaunch/compare/v1.2.8.4...master)
-[![GitHub Repo Size in Bytes](https://img.shields.io/github/repo-size/chrizonix/QuickLaunch.svg)](https://github.com/chrizonix/QuickLaunch)
-[![Github License](https://img.shields.io/github/license/chrizonix/QuickLaunch.svg)](LICENSE.md)
+[![GitHub Release](https://img.shields.io/github/release/remipa/QuickLaunch.svg)](https://github.com/remipa/QuickLaunch/releases/tag/v1.2.8.5)
+[![Github Downloads](https://img.shields.io/github/downloads/remipa/QuickLaunch/total.svg)](https://github.com/remipa/QuickLaunch/releases/tag/v1.2.8.5)
+[![Github Commits (since latest release)](https://img.shields.io/github/commits-since/remipa/QuickLaunch/latest.svg)](https://github.com/remipa/QuickLaunch/compare/v1.2.8.5...master)
+[![GitHub Repo Size in Bytes](https://img.shields.io/github/repo-size/remipa/QuickLaunch.svg)](https://github.com/remipa/QuickLaunch)
+[![Github License](https://img.shields.io/github/license/remipa/QuickLaunch.svg)](LICENSE.md)
 
 Simple Tool to create a Quick Launch Toolbar in Windows 11 similar to the toolbar in Windows 10.
 
@@ -46,7 +46,12 @@ Afterwards you can create a Quick Launch Icon in the Taskbar, that will use the 
 
 ![Screenshot](https://github.com/chrizonix/QuickLaunch/releases/download/v1.2.8.0/Screenshot.png)
 
-## Changelog v1.2.8.4 ([Latest Version](https://github.com/chrizonix/QuickLaunch/releases/tag/v1.2.8.4))
+## Changelog v1.2.8.5 ([Latest Version](https://github.com/remipa/QuickLaunch/releases/tag/v1.2.8.5))
+* Fixed Sub-Menus Opening on the Wrong Monitor with Vertically Stacked Displays
+* Context Menu now Stays Inside the Target Monitor
+* Context Menu is Anchored to the Clicked Taskbar Button (Mouse Location Mode)
+
+## Changelog v1.2.8.4
 * Fixed Regex for Allowed Characters in File Names
 
 ## Changelog v1.2.8.2
